@@ -1,0 +1,75 @@
+services:
+  db:
+    # If your hosting actually runs MariaDB instead of MySQL,
+    # swap this for something like: mariadb:10.11
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db_data:/var/lib/mysql
+      # Any .sql file dropped in ./db-import is auto-imported,
+      # but ONLY the first time this volume is created from empty.
+      - ./db-import:/docker-entrypoint-initdb.d
+    ports:
+      - "3306:3306"
+
+  wordpress:
+    # Match the PHP version to what your hosting provider actually runs
+    # (check cPanel > MultiPHP Manager, or WP Site Health > Info > Server).
+    # Example tags:
+    #   wordpress:php8.1-apache
+    #   wordpress:6.5-php8.2-apache
+    image: wordpress:php8.3-apache
+    restart: unless-stopped
+    depends_on:
+      - db
+    ports:
+      - "8080:80"
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_NAME: ${DB_NAME}
+      WORDPRESS_DB_USER: ${DB_USER}
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      # Set by restore.sh to match whatever prefix the imported SQL dump uses
+      WORDPRESS_TABLE_PREFIX: ${WP_TABLE_PREFIX:-wp_}
+      # No Redis locally; the site's object-cache.php drop-in checks this and falls back cleanly
+      WP_REDIS_DISABLED: "1"
+    volumes:
+      # Your extracted site files go in ./wordpress
+      - ./wordpress:/var/www/html
+      # Match production's PHP resource limits (see php-overrides.ini)
+      - ./php-overrides.ini:/usr/local/etc/php/conf.d/zz-overrides.ini
+
+  wpcli:
+    image: wordpress:cli-php8.3
+    depends_on:
+      - db
+      - wordpress
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_NAME: ${DB_NAME}
+      WORDPRESS_DB_USER: ${DB_USER}
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      WORDPRESS_TABLE_PREFIX: ${WP_TABLE_PREFIX:-wp_}
+      WP_REDIS_DISABLED: "1"
+    volumes:
+      - ./wordpress:/var/www/html
+      - ./php-overrides.ini:/usr/local/etc/php/conf.d/zz-overrides.ini
+    entrypoint: ["tail", "-f", "/dev/null"]
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    restart: unless-stopped
+    depends_on:
+      - db
+    ports:
+      - "8081:80"
+    environment:
+      PMA_HOST: db
+
+volumes:
+  db_data:

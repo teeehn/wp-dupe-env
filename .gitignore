@@ -1,0 +1,17 @@
+# Restored site content — regenerated fresh by restore.sh on every run
+/wordpress/
+/db-import/
+
+# Secrets / local config
+.env
+
+# Backup pairs (installer.php + archive.zip) — large and often contain real
+# site data, keep out of git entirely, store them elsewhere
+/duplicator-staging/
+
+# Stray zips at the project root
+/*.zip
+
+# Python
+__pycache__/
+*.pyc
