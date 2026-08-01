@@ -255,13 +255,87 @@ or the fidelity gain isn't worth the complexity:
   The restored site's `utf8mb4` is more correct than production's own
   constant; don't "fix" it to match.
 
+## Local development
+
+This stack isn't just a restore-and-look-at-it tool — `./wordpress` is a real,
+editable WordPress install, and `wpcli` is there so you can drive it like a
+normal local dev environment.
+
+### Using wp-cli
+
+Every command needs `--path=/var/www/html` (the container's docroot isn't
+wp-cli's default working directory) and `--allow-root` (the container runs
+as root, which wp-cli refuses by default unless told otherwise):
+
+```bash
+docker compose exec wpcli wp <command> --path=/var/www/html --allow-root
+```
+
+That's wordy enough that it's worth a shell alias if you'll be using it a lot:
+
+```bash
+alias wpcli='docker compose exec wpcli wp --path=/var/www/html --allow-root'
+```
+
+Then it's just `wpcli plugin list`, `wpcli theme activate twentytwentyfive`,
+etc. Some commands you'll actually reach for:
+
+| Task | Command |
+|------|---------|
+| List / activate / deactivate plugins | `wpcli plugin list`, `wpcli plugin activate <slug>` |
+| List / switch themes | `wpcli theme list`, `wpcli theme activate <slug>` |
+| Read or change an option | `wpcli option get siteurl`, `wpcli option update blogname "New Name"` |
+| Patch one key inside a serialized option (e.g. Divi's `et_divi`) | `wpcli option patch update et_divi <key> <value>` |
+| Flush rewrite rules after a permalink-affecting change | `wpcli rewrite flush` |
+| Flush the object cache | `wpcli cache flush` |
+| One-off SQL | `wpcli db query "SELECT ID, post_title FROM wp_posts LIMIT 5"` |
+| Dump the current DB (e.g. before trying something risky) | `wpcli db export /var/www/html/wp-content/snapshot.sql` |
+| List / reset users | `wpcli user list`, `wpcli user update <login> --user_pass=<temp>` |
+| Search-replace across all tables (serialization-safe) | `wpcli search-replace 'http://localhost:8080' 'http://localhost:9090' --all-tables` |
+
+`wp-cli`'s own docs (`wpcli help <command>`, or https://developer.wordpress.org/cli/commands/)
+cover everything else — this table is just the "reach for this constantly"
+subset.
+
+### Editing files directly
+
+`./wordpress` is a bind mount, not something copied into the container at
+build time — edit a theme file, a plugin, `wp-config.php`, anything, in
+your normal editor on the host, and the change is live immediately (PHP is
+interpreted per-request; there's nothing to rebuild or restart). This is
+the same mechanism that lets `restore.sh` and the cleanup scripts manipulate
+site files directly from the host side throughout this whole project.
+
+### Changes don't survive the next restore — plan accordingly
+
+`restore.sh` is fully destructive by design (see the warning at the top of
+the script): every run wipes `./wordpress` and the database volume and
+rebuilds from the archive you point it at. That means anything you do
+locally — wp-cli commands, hand-edited files, plugin installs, content
+changes — is gone the next time you restore, unless you've captured it
+somewhere first. If you want to keep local changes:
+
+- **For a new restorable snapshot** (so you don't have to redo manual work,
+  or want to hand it off): use the Duplicator *plugin* (still installed and
+  active on the restored site) to build a fresh `installer.php` +
+  `*_archive.zip` pair from wp-admin → Duplicator → Packages → Create New.
+  Drop that pair under `duplicator-staging/` and `restore.sh` treats it like
+  any other backup.
+- **For a lighter DB-only checkpoint**: `wpcli db export - > snapshot.sql`
+  (or write straight into `wp-content/`, which is already on the host via
+  the bind mount).
+- **For code changes you're actually building** (a theme edit, a config
+  tweak): just keep them in your own version control, same as any other
+  project — `wordpress/` itself is gitignored precisely because it's
+  meant to be disposable/regenerated, not the source of truth.
+
 ## Files in this project
 
 | File | Purpose |
 |------|---------|
 | `restore.sh` | The whole restore, end to end. Start here. |
 | `dup_installer_automate.py` | Drives the Duplicator wizard over HTTP. Called by `restore.sh`; can be run standalone: `python3 dup_installer_automate.py <url> <db_host> <db_name> <db_user> <db_pass>`. |
-| `docker-compose.yml` | `db` (MySQL), `wordpress` (Apache/PHP), `wpcli` (idle, for ad-hoc `wp` commands via `docker compose exec wpcli wp ...`), `phpmyadmin`. Image tags are pinned to match this site's production PHP/MySQL versions — see "Matching production's environment". |
+| `docker-compose.yml` | `db` (MySQL), `wordpress` (Apache/PHP), `wpcli` (idle sidecar for ad-hoc `wp` commands — see "Local development"), `phpmyadmin`. Image tags are pinned to match this site's production PHP/MySQL versions — see "Matching production's environment". |
 | `php-overrides.ini` | PHP limits (`memory_limit`, `upload_max_filesize`, `max_input_vars`, etc.) mounted into both `wordpress` and `wpcli` to match production. |
 | `.env` / `.env.example` | DB credentials + table prefix. `restore.sh` writes the table prefix automatically; everything else you can edit by hand. |
 | `duplicator-staging/` | Where backup pairs (`installer.php` + `*_archive.zip`) live. Not touched by `restore.sh` — only read from. |
