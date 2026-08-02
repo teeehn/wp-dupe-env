@@ -29,9 +29,11 @@
 # Usage:
 #   ./restore.sh <path-to-duplicator-archive.zip> [local-url]
 #
-# installer.php is expected alongside the archive (same directory), which is
-# how Duplicator downloads it. If no archive path is given, the first
-# *_archive.zip found under ./duplicator-staging is used. local-url defaults
+# A matching *installer.php file is expected alongside the archive (same
+# directory) - that's how Duplicator downloads the pair, whether it names
+# the file plain "installer.php" or prefixes it with the archive's own
+# timestamp/hash. If no archive path is given, the first *_archive.zip found
+# under ./duplicator-staging is used. local-url defaults
 # to http://localhost:8080.
 #
 # WARNING: this resets the local stack — it runs `docker compose down -v`,
@@ -57,11 +59,26 @@ if [[ -z "$ARCHIVE" || ! -f "$ARCHIVE" ]]; then
   exit 1
 fi
 
-INSTALLER="$(dirname "$ARCHIVE")/installer.php"
-if [[ ! -f "$INSTALLER" ]]; then
-  echo "Expected installer.php next to the archive at: $INSTALLER" >&2
+ARCHIVE_DIR="$(dirname "$ARCHIVE")"
+# Duplicator doesn't always name this file plain "installer.php" - it's
+# sometimes prefixed with the same timestamp/hash as the archive (e.g.
+# "20260801_teeehn_002_..._installer.php"). Match on the suffix instead of a
+# literal name so either naming convention works.
+INSTALLER=""
+INSTALLER_COUNT=0
+while IFS= read -r candidate; do
+  [[ -z "$candidate" ]] && continue
+  INSTALLER_COUNT=$((INSTALLER_COUNT + 1))
+  [[ -z "$INSTALLER" ]] && INSTALLER="$candidate"
+done < <(find "$ARCHIVE_DIR" -maxdepth 1 -iname "*installer.php" 2>/dev/null)
+
+if [[ -z "$INSTALLER" ]]; then
+  echo "Expected an *installer.php file next to the archive in: $ARCHIVE_DIR" >&2
   echo "Duplicator downloads these as a pair — grab both files from the same backup." >&2
   exit 1
+fi
+if [[ "$INSTALLER_COUNT" -gt 1 ]]; then
+  echo "Note: multiple *installer.php files found in $ARCHIVE_DIR, using: $(basename "$INSTALLER")" >&2
 fi
 
 echo "==> Using archive:   $ARCHIVE"
