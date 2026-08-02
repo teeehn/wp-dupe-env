@@ -10,6 +10,35 @@ browser, no manual wizard clicking.
 
 That's it. When it finishes, the site is live at http://localhost:8080.
 
+## Usage
+
+```
+./restore.sh [archive.zip] [local-url]
+```
+
+| Argument | Required? | Default | Notes |
+|----------|-----------|---------|-------|
+| `archive.zip` | No | First `*_archive.zip` found under `./duplicator-staging` | A `*installer.php` file (either plain-named or timestamp-prefixed) must exist in the same directory as the archive. |
+| `local-url` | No | `http://localhost:8080` | The URL the restored site is configured to answer on. |
+
+Examples:
+
+```bash
+# Auto-find the archive under duplicator-staging/ and use the default URL
+./restore.sh
+
+# Restore a specific archive
+./restore.sh duplicator-staging/some-backup/archive.zip
+
+# Restore a specific archive to a non-default local URL
+./restore.sh duplicator-staging/some-backup/archive.zip http://localhost:9090
+```
+
+Every run is destructive and idempotent: it always resets the local stack
+first (see the warning below), so running it again — same archive or a
+different one — always produces a clean, known-good result rather than
+layering on top of whatever was there before.
+
 ## Restoring another site
 
 1. Get a Duplicator backup pair — an installer file and a matching
@@ -22,22 +51,11 @@ That's it. When it finishes, the site is live at http://localhost:8080.
 2. Drop them anywhere (`duplicator-staging/` is the convention this project
    uses, and `restore.sh` will auto-find the first `*_archive.zip` there if
    you don't pass a path).
-3. Run:
-   ```bash
-   ./restore.sh path/to/that_archive.zip
-   ```
-   (whichever `*installer.php` file is sitting next to the archive gets used
-   automatically — that's how Duplicator ships them, under either naming
-   convention.)
-4. Optionally pass a second argument to change the local URL from the default
-   `http://localhost:8080`:
-   ```bash
-   ./restore.sh path/to/that_archive.zip http://localhost:9090
-   ```
+3. Run it — see "Usage" above for the exact command and arguments.
 
-The script is **destructive by design** — every run does `docker compose down
--v` and wipes `./wordpress`, so each restore starts from a truly clean slate.
-It only ever touches this project's local containers/volumes.
+**Destructive by design**: every run does `docker compose down -v` and wipes
+`./wordpress`, so each restore starts from a truly clean slate. It only ever
+touches this project's local containers/volumes.
 
 When it's done you get:
 
