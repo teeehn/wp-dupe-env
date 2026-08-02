@@ -10,29 +10,52 @@ browser, no manual wizard clicking.
 
 That's it. When it finishes, the site is live at http://localhost:8080.
 
+## Usage
+
+```
+./restore.sh [archive.zip] [local-url]
+```
+
+| Argument | Required? | Default | Notes |
+|----------|-----------|---------|-------|
+| `archive.zip` | No | First `*_archive.zip` found under `./duplicator-staging` | A `*installer.php` file (either plain-named or timestamp-prefixed) must exist in the same directory as the archive. |
+| `local-url` | No | `http://localhost:8080` | The URL the restored site is configured to answer on. |
+
+Examples:
+
+```bash
+# Auto-find the archive under duplicator-staging/ and use the default URL
+./restore.sh
+
+# Restore a specific archive
+./restore.sh duplicator-staging/some-backup/archive.zip
+
+# Restore a specific archive to a non-default local URL
+./restore.sh duplicator-staging/some-backup/archive.zip http://localhost:9090
+```
+
+Every run is destructive and idempotent: it always resets the local stack
+first (see the warning below), so running it again — same archive or a
+different one — always produces a clean, known-good result rather than
+layering on top of whatever was there before.
+
 ## Restoring another site
 
-1. Get a Duplicator backup pair — an `installer.php` file and a matching
+1. Get a Duplicator backup pair — an installer file and a matching
    `..._archive.zip`. Duplicator always produces these two files together
-   from the same export; you need both, in the same folder.
+   from the same export; you need both, in the same folder. The installer is
+   sometimes named plain `installer.php`, sometimes prefixed with the same
+   timestamp/hash as the archive (e.g. `20260801_teeehn_002_..._installer.php`)
+   — either works, `restore.sh` matches on the `*installer.php` suffix
+   rather than requiring an exact name.
 2. Drop them anywhere (`duplicator-staging/` is the convention this project
    uses, and `restore.sh` will auto-find the first `*_archive.zip` there if
    you don't pass a path).
-3. Run:
-   ```bash
-   ./restore.sh path/to/that_archive.zip
-   ```
-   (`installer.php` is expected to sit right next to the archive — that's how
-   Duplicator ships them.)
-4. Optionally pass a second argument to change the local URL from the default
-   `http://localhost:8080`:
-   ```bash
-   ./restore.sh path/to/that_archive.zip http://localhost:9090
-   ```
+3. Run it — see "Usage" above for the exact command and arguments.
 
-The script is **destructive by design** — every run does `docker compose down
--v` and wipes `./wordpress`, so each restore starts from a truly clean slate.
-It only ever touches this project's local containers/volumes.
+**Destructive by design**: every run does `docker compose down -v` and wipes
+`./wordpress`, so each restore starts from a truly clean slate. It only ever
+touches this project's local containers/volumes.
 
 When it's done you get:
 
@@ -338,7 +361,7 @@ somewhere first. If you want to keep local changes:
 | `docker-compose.yml` | `db` (MySQL), `wordpress` (Apache/PHP), `wpcli` (idle sidecar for ad-hoc `wp` commands — see "Local development"), `phpmyadmin`. Image tags are pinned to match this site's production PHP/MySQL versions — see "Matching production's environment". |
 | `php-overrides.ini` | PHP limits (`memory_limit`, `upload_max_filesize`, `max_input_vars`, etc.) mounted into both `wordpress` and `wpcli` to match production. |
 | `.env` / `.env.example` | DB credentials + table prefix. `restore.sh` writes the table prefix automatically; everything else you can edit by hand. |
-| `duplicator-staging/` | Where backup pairs (`installer.php` + `*_archive.zip`) live. Not touched by `restore.sh` — only read from. |
+| `duplicator-staging/` | Where backup pairs (`*installer.php` + `*_archive.zip`, either naming convention) live. Not touched by `restore.sh` — only read from. |
 | `wordpress/` | The live site's docroot (bind-mounted into the container). Fully replaced on every `restore.sh` run. |
 
 ## Troubleshooting
@@ -372,3 +395,9 @@ somewhere first. If you want to keep local changes:
   `_et_builder_module_features_cache` / `_et_dynamic_cached_shortcodes` /
   `_et_dynamic_cached_attributes` rows from `wp_postmeta` for the affected
   post ID.
+- **"Expected an `*installer.php` file next to the archive" error**: means
+  there's genuinely no file ending in `installer.php` in that folder — check
+  you copied both files from the same Duplicator export, not just the
+  archive. (You don't need to rename anything: `restore.sh` matches either
+  the plain `installer.php` name or Duplicator's timestamp-prefixed variant
+  automatically.)
