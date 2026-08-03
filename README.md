@@ -5,7 +5,7 @@ Spin up a local Docker copy of a WordPress site from a
 browser, no manual wizard clicking.
 
 ```bash
-./restore.sh duplicator-staging/<name>_archive.zip
+./restore.sh duplicator-staging/<name>/
 ```
 
 That's it. When it finishes, the site is live at http://localhost:8080.
@@ -13,25 +13,39 @@ That's it. When it finishes, the site is live at http://localhost:8080.
 ## Usage
 
 ```
-./restore.sh [archive.zip] [local-url]
+./restore.sh <archive.zip> <installer.php> [local-url]
+./restore.sh <directory-containing-both> [local-url]
 ```
 
-| Argument | Required? | Default | Notes |
-|----------|-----------|---------|-------|
-| `archive.zip` | No | First `*_archive.zip` found under `./duplicator-staging` | A `*installer.php` file (either plain-named or timestamp-prefixed) must exist in the same directory as the archive. |
-| `local-url` | No | `http://localhost:8080` | The URL the restored site is configured to answer on. |
+Both the archive and its matching installer file are required — there's no
+default location `restore.sh` falls back to. Pass them as two explicit
+paths, or point at a directory containing exactly one of each and they're
+found automatically. If a directory has zero or more than one match for
+either file, `restore.sh` errors out and asks for explicit paths instead of
+guessing which one you meant.
+
+| Argument | Required? | Notes |
+|----------|-----------|-------|
+| `archive.zip` | Yes (explicit-path form) | A Duplicator `*_archive.zip`. |
+| `installer.php` | Yes (explicit-path form) | Duplicator's matching installer — either plain-named or timestamp-prefixed, e.g. `20260801_teeehn_002_..._installer.php`. |
+| `directory` | Yes (directory form) | A folder containing exactly one `*_archive.zip` and one `*installer.php`. |
+| `local-url` | No — defaults to `http://localhost:8080` | Always the last argument, in either form. |
 
 Examples:
 
 ```bash
-# Auto-find the archive under duplicator-staging/ and use the default URL
-./restore.sh
+# Directory form: auto-discover the archive + installer inside it
+./restore.sh duplicator-staging/some-backup/
 
-# Restore a specific archive
-./restore.sh duplicator-staging/some-backup/archive.zip
+# Directory form with a custom local URL
+./restore.sh duplicator-staging/some-backup/ http://localhost:9090
 
-# Restore a specific archive to a non-default local URL
-./restore.sh duplicator-staging/some-backup/archive.zip http://localhost:9090
+# Explicit-path form (needed if a directory has more than one archive or
+# installer in it)
+./restore.sh duplicator-staging/some-backup/archive.zip duplicator-staging/some-backup/installer.php
+
+# Explicit-path form with a custom local URL
+./restore.sh duplicator-staging/some-backup/archive.zip duplicator-staging/some-backup/installer.php http://localhost:9090
 ```
 
 Every run is destructive and idempotent: it always resets the local stack
@@ -46,11 +60,9 @@ layering on top of whatever was there before.
    from the same export; you need both, in the same folder. The installer is
    sometimes named plain `installer.php`, sometimes prefixed with the same
    timestamp/hash as the archive (e.g. `20260801_teeehn_002_..._installer.php`)
-   — either works, `restore.sh` matches on the `*installer.php` suffix
-   rather than requiring an exact name.
-2. Drop them anywhere (`duplicator-staging/` is the convention this project
-   uses, and `restore.sh` will auto-find the first `*_archive.zip` there if
-   you don't pass a path).
+   — either naming convention is matched automatically.
+2. Drop them together in their own folder (`duplicator-staging/<name>/` is
+   the convention this project uses, but any path works).
 3. Run it — see "Usage" above for the exact command and arguments.
 
 **Destructive by design**: every run does `docker compose down -v` and wipes
@@ -395,9 +407,14 @@ somewhere first. If you want to keep local changes:
   `_et_builder_module_features_cache` / `_et_dynamic_cached_shortcodes` /
   `_et_dynamic_cached_attributes` rows from `wp_postmeta` for the affected
   post ID.
-- **"Expected an `*installer.php` file next to the archive" error**: means
-  there's genuinely no file ending in `installer.php` in that folder — check
-  you copied both files from the same Duplicator export, not just the
-  archive. (You don't need to rename anything: `restore.sh` matches either
-  the plain `installer.php` name or Duplicator's timestamp-prefixed variant
-  automatically.)
+- **"Usage: ..." error**: both an archive and an installer are required —
+  either as two explicit paths, or as a directory containing exactly one of
+  each. There's no default location `restore.sh` falls back to.
+- **"No `*_archive.zip`/`*installer.php` found in directory" error**
+  (directory form): the folder you pointed at doesn't actually contain that
+  file. Check you copied both files from the same Duplicator export, not
+  just the archive.
+- **"Multiple `*_archive.zip`/`*installer.php` files found" error**
+  (directory form): more than one candidate in that folder, and `restore.sh`
+  won't guess which one you meant. Switch to the explicit-path form and name
+  the exact files.
