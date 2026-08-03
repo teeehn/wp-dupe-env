@@ -27,14 +27,17 @@
 # line if present; harmless no-op for backups from hosts that don't do this.
 #
 # Usage:
-#   ./restore.sh <path-to-duplicator-archive.zip> [local-url]
+#   ./restore.sh <archive.zip> <installer.php> [local-url]
+#   ./restore.sh <directory-containing-both> [local-url]
 #
-# A matching *installer.php file is expected alongside the archive (same
-# directory) - that's how Duplicator downloads the pair, whether it names
-# the file plain "installer.php" or prefixes it with the archive's own
-# timestamp/hash. If no archive path is given, the first *_archive.zip found
-# under ./duplicator-staging is used. local-url defaults
-# to http://localhost:8080.
+# Both the archive and its matching installer file (Duplicator always
+# produces them as a pair - names vary: plain "installer.php" or prefixed
+# with the archive's own timestamp/hash, e.g.
+# "20260801_teeehn_002_..._installer.php") are required. Pass them
+# explicitly as two paths, or pass a directory containing exactly one of
+# each and they're found automatically - ambiguous (zero or multiple
+# matches of either) errors out rather than guessing. local-url is always
+# the last, optional argument and defaults to http://localhost:8080.
 #
 # WARNING: this resets the local stack — it runs `docker compose down -v`,
 # wiping the MySQL data volume, and replaces ./wordpress with just the
@@ -46,39 +49,61 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-ARCHIVE="${1:-}"
-LOCAL_URL="${2:-http://localhost:8080}"
+USAGE="Usage: $0 <archive.zip> <installer.php> [local-url]
+   or: $0 <directory-containing-both> [local-url]"
 
-if [[ -z "$ARCHIVE" ]]; then
-  ARCHIVE=$(find duplicator-staging -maxdepth 1 -iname "*_archive.zip" 2>/dev/null | head -n1 || true)
-fi
+ARG1="${1:-}"
+ARG2="${2:-}"
+ARG3="${3:-}"
 
-if [[ -z "$ARCHIVE" || ! -f "$ARCHIVE" ]]; then
-  echo "Usage: $0 <path-to-duplicator-archive.zip> [local-url]" >&2
-  echo "No archive given and none found under ./duplicator-staging" >&2
+if [[ -z "$ARG1" ]]; then
+  echo "$USAGE" >&2
   exit 1
 fi
 
-ARCHIVE_DIR="$(dirname "$ARCHIVE")"
-# Duplicator doesn't always name this file plain "installer.php" - it's
-# sometimes prefixed with the same timestamp/hash as the archive (e.g.
-# "20260801_teeehn_002_..._installer.php"). Match on the suffix instead of a
-# literal name so either naming convention works.
-INSTALLER=""
-INSTALLER_COUNT=0
-while IFS= read -r candidate; do
-  [[ -z "$candidate" ]] && continue
-  INSTALLER_COUNT=$((INSTALLER_COUNT + 1))
-  [[ -z "$INSTALLER" ]] && INSTALLER="$candidate"
-done < <(find "$ARCHIVE_DIR" -maxdepth 1 -iname "*installer.php" 2>/dev/null)
+# find_one <dir> <-iname pattern> <label> - print the single match on stdout,
+# or error out (zero or multiple matches) rather than guessing which to use.
+find_one() {
+  local dir="$1" pattern="$2" label="$3"
+  local match="" count=0 candidate
+  while IFS= read -r candidate; do
+    [[ -z "$candidate" ]] && continue
+    count=$((count + 1))
+    [[ -z "$match" ]] && match="$candidate"
+  done < <(find "$dir" -maxdepth 1 -iname "$pattern" 2>/dev/null)
 
-if [[ -z "$INSTALLER" ]]; then
-  echo "Expected an *installer.php file next to the archive in: $ARCHIVE_DIR" >&2
-  echo "Duplicator downloads these as a pair — grab both files from the same backup." >&2
-  exit 1
-fi
-if [[ "$INSTALLER_COUNT" -gt 1 ]]; then
-  echo "Note: multiple *installer.php files found in $ARCHIVE_DIR, using: $(basename "$INSTALLER")" >&2
+  if [[ "$count" -eq 0 ]]; then
+    echo "No $label found in directory: $dir" >&2
+    exit 1
+  elif [[ "$count" -gt 1 ]]; then
+    echo "Multiple $label files found in $dir — pass the archive and installer paths explicitly instead:" >&2
+    echo "  $0 <archive.zip> <installer.php> [local-url]" >&2
+    exit 1
+  fi
+  echo "$match"
+}
+
+if [[ -d "$ARG1" ]]; then
+  ARCHIVE=$(find_one "$ARG1" "*_archive.zip" "*_archive.zip")
+  INSTALLER=$(find_one "$ARG1" "*installer.php" "*installer.php")
+  LOCAL_URL="${ARG2:-http://localhost:8080}"
+else
+  ARCHIVE="$ARG1"
+  INSTALLER="$ARG2"
+  LOCAL_URL="${ARG3:-http://localhost:8080}"
+
+  if [[ -z "$INSTALLER" ]]; then
+    echo "$USAGE" >&2
+    exit 1
+  fi
+  if [[ ! -f "$ARCHIVE" ]]; then
+    echo "Archive not found: $ARCHIVE" >&2
+    exit 1
+  fi
+  if [[ ! -f "$INSTALLER" ]]; then
+    echo "Installer not found: $INSTALLER" >&2
+    exit 1
+  fi
 fi
 
 echo "==> Using archive:   $ARCHIVE"
