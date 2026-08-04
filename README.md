@@ -298,18 +298,23 @@ normal local dev environment.
 
 ### Using wp-cli
 
-Every command needs `--path=/var/www/html` (the container's docroot isn't
-wp-cli's default working directory) and `--allow-root` (the container runs
-as root, which wp-cli refuses by default unless told otherwise):
+`./wp-cli.sh` wraps `docker compose exec wpcli wp`, so you don't need to
+retype `--path=/var/www/html` (the container's docroot isn't wp-cli's
+default working directory) and `--allow-root` (the container runs as root,
+which wp-cli refuses by default) on every call, and it works from any
+directory (it resolves its own location, same as `restore.sh`):
 
 ```bash
-docker compose exec wpcli wp <command> --path=/var/www/html --allow-root
+./wp-cli.sh <command>
 ```
 
-That's wordy enough that it's worth a shell alias if you'll be using it a lot:
+It passes a real TTY through when you're running it interactively, so
+`./wp-cli.sh shell` (the interactive PHP REPL) and anything that prompts for
+confirmation work normally; piped/non-interactive usage is unaffected
+either way. If you'll be typing this a lot, alias it:
 
 ```bash
-alias wpcli='docker compose exec wpcli wp --path=/var/www/html --allow-root'
+alias wpcli='./wp-cli.sh'
 ```
 
 Then it's just `wpcli plugin list`, `wpcli theme activate twentytwentyfive`,
@@ -317,20 +322,21 @@ etc. Some commands you'll actually reach for:
 
 | Task | Command |
 |------|---------|
-| List / activate / deactivate plugins | `wpcli plugin list`, `wpcli plugin activate <slug>` |
-| List / switch themes | `wpcli theme list`, `wpcli theme activate <slug>` |
-| Read or change an option | `wpcli option get siteurl`, `wpcli option update blogname "New Name"` |
-| Patch one key inside a serialized option (e.g. Divi's `et_divi`) | `wpcli option patch update et_divi <key> <value>` |
-| Flush rewrite rules after a permalink-affecting change | `wpcli rewrite flush` |
-| Flush the object cache | `wpcli cache flush` |
-| One-off SQL | `wpcli db query "SELECT ID, post_title FROM wp_posts LIMIT 5"` |
-| Dump the current DB (e.g. before trying something risky) | `wpcli db export /var/www/html/wp-content/snapshot.sql` |
-| List / reset users | `wpcli user list`, `wpcli user update <login> --user_pass=<temp>` |
-| Search-replace across all tables (serialization-safe) | `wpcli search-replace 'http://localhost:8080' 'http://localhost:9090' --all-tables` |
+| List / activate / deactivate plugins | `./wp-cli.sh plugin list`, `./wp-cli.sh plugin activate <slug>` |
+| List / switch themes | `./wp-cli.sh theme list`, `./wp-cli.sh theme activate <slug>` |
+| Read or change an option | `./wp-cli.sh option get siteurl`, `./wp-cli.sh option update blogname "New Name"` |
+| Patch one key inside a serialized option (e.g. Divi's `et_divi`) | `./wp-cli.sh option patch update et_divi <key> <value>` |
+| Flush rewrite rules after a permalink-affecting change | `./wp-cli.sh rewrite flush` |
+| Flush the object cache | `./wp-cli.sh cache flush` |
+| One-off SQL | `./wp-cli.sh db query "SELECT ID, post_title FROM wp_posts LIMIT 5"` |
+| Dump the current DB (e.g. before trying something risky) | `./wp-cli.sh db export /var/www/html/wp-content/snapshot.sql` |
+| List / reset users | `./wp-cli.sh user list`, `./wp-cli.sh user update <login> --user_pass=<temp>` |
+| Search-replace across all tables (serialization-safe) | `./wp-cli.sh search-replace 'http://localhost:8080' 'http://localhost:9090' --all-tables` |
 
-`wp-cli`'s own docs (`wpcli help <command>`, or https://developer.wordpress.org/cli/commands/)
+`wp-cli`'s own docs (`./wp-cli.sh help <command>`, or https://developer.wordpress.org/cli/commands/)
 cover everything else — this table is just the "reach for this constantly"
-subset.
+subset. (All of the above still work as `wpcli <command>` if you set up the
+alias mentioned above.)
 
 ### Editing files directly
 
@@ -369,6 +375,7 @@ somewhere first. If you want to keep local changes:
 | File | Purpose |
 |------|---------|
 | `restore.sh` | The whole restore, end to end. Start here. |
+| `wp-cli.sh` | Wrapper around `docker compose exec wpcli wp` — see "Local development". |
 | `dup_installer_automate.py` | Drives the Duplicator wizard over HTTP. Called by `restore.sh`; can be run standalone: `python3 dup_installer_automate.py <url> <db_host> <db_name> <db_user> <db_pass>`. |
 | `docker-compose.yml` | `db` (MySQL), `wordpress` (Apache/PHP), `wpcli` (idle sidecar for ad-hoc `wp` commands — see "Local development"), `phpmyadmin`. Image tags are pinned to match this site's production PHP/MySQL versions — see "Matching production's environment". |
 | `php-overrides.ini` | PHP limits (`memory_limit`, `upload_max_filesize`, `max_input_vars`, etc.) mounted into both `wordpress` and `wpcli` to match production. |
@@ -388,8 +395,8 @@ somewhere first. If you want to keep local changes:
 - **Site looks like a fresh WordPress install** (setup wizard instead of the
   site): table prefix mismatch. Check `WP_TABLE_PREFIX` in `.env` matches the
   prefix on the tables in phpMyAdmin.
-- **Want to poke at the DB directly**: `docker compose exec wpcli wp <command>
-  --path=/var/www/html`, or phpMyAdmin at http://localhost:8081.
+- **Want to poke at the DB directly**: `./wp-cli.sh <command>` (see "Using
+  wp-cli" above), or phpMyAdmin at http://localhost:8081.
 - **Plugins/Themes page shows things you don't recognize** (e.g. Akismet,
   Hello Dolly, extra default themes): stock files from the base Docker image
   that shouldn't be there — see "Known post-restore fixups" above.
